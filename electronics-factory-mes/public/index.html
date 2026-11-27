@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>電子廠加工進度追蹤系統 | MES 生產看板</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <path d="M14 17.5h7M17.5 14v7" />
+          </svg>
+        </div>
+        <div>
+          <h1>電子廠加工進度追蹤系統</h1>
+          <p class="brand-sub">工單建立 · 現場工序回報 · 自動算率與延遲預警 · 主管即時儀表板</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="live-indicator" title="系統時間與自動同步狀態">
+          <span class="pulse-dot" id="livePulse"></span>
+          <span id="clockText">--:--:--</span>
+          <label class="toggle-inline">
+            <input type="checkbox" id="autoRefreshToggle" checked />
+            <span>自動同步 (5秒)</span>
+          </label>
+        </div>
+        <button class="btn btn-secondary" id="btnRefreshNow" type="button">立即更新</button>
+        <button class="btn btn-secondary" id="btnExportCsv" type="button">匯出 CSV</button>
+        <button class="btn btn-primary" id="btnQuickCreate" type="button">+ 建立工單</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs" aria-label="主要功能頁籤">
+      <button class="nav-tab active" data-tab="dashboard" type="button">
+        <span class="tab-badge">④</span> 主管儀表板
+      </button>
+      <button class="nav-tab" data-tab="report" type="button">
+        <span class="tab-badge">②</span> 現場進度回報
+      </button>
+      <button class="nav-tab" data-tab="orders" type="button">
+        <span class="tab-badge">①</span> 工單建立與管理
+      </button>
+      <button class="nav-tab" data-tab="lines" type="button">
+        産線與設定
+      </button>
+    </nav>
+
+    <main class="main-content">
+      <!-- TAB 1: 主管儀表板 -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <div class="kpi-grid" id="kpiGrid"></div>
+
+        <div class="dashboard-split">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>各產線即時進度</h2>
+                <p class="panel-desc">點擊產線卡片可篩選下方工單列表</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btnClearLineFilter" type="button" style="display:none;">
+                顯示全部產線
+              </button>
+            </div>
+            <div class="line-grid" id="lineSummaryGrid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>異常與延遲即時警示</h2>
+                <p class="panel-desc">系統自動偵測逾時、進度落後與現場異常回報</p>
+              </div>
+              <span class="pill pill-danger" id="alertCountBadge">0 項注意</span>
+            </div>
+            <div class="alerts-list" id="alertsList"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header wrap">
+            <div>
+              <h2>所有工單即時進度監控</h2>
+              <p class="panel-desc">系統自動計算完成率、剩餘數量、進度狀態與交期延遲判斷</p>
+            </div>
+            <div class="filter-bar">
+              <input
+                type="search"
+                id="dashSearchInput"
+                class="input"
+                placeholder="搜尋訂單編號、產品或備註..."
+              />
+              <select id="dashLineFilter" class="input">
+                <option value="">全部產線</option>
+              </select>
+              <select id="dashStatusFilter" class="input">
+                <option value="">全部狀態</option>
+                <option value="delayed">僅看已延遲</option>
+                <option value="atRisk">僅看延遲風險/落後</option>
+                <option value="abnormal">僅看異常警示</option>
+                <option value="進行中">進行中</option>
+                <option value="未開始">未開始</option>
+                <option value="已完成">已完成</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>訂單編號 / 產品</th>
+                  <th>負責產線</th>
+                  <th>數量 (完成 / 剩餘 / 目標)</th>
+                  <th>各工序進度概況</th>
+                  <th>整體完成率</th>
+                  <th>進度狀態</th>
+                  <th>延遲判斷</th>
+                  <th>預計完成時間</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="dashboardTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 現場進度回報 -->
+      <section class="tab-panel" id="tab-report">
+        <div class="report-layout">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>選擇工單與工序</h2>
+                <p class="panel-desc">選擇現場正在加工的工單與工序站別</p>
+              </div>
+              <select id="reportLineFilter" class="input input-sm">
+                <option value="">全部產線</option>
+              </select>
+            </div>
+            <div class="order-picker-list" id="reportOrderPicker"></div>
+          </div>
+
+          <div class="panel" id="reportWorkspace">
+            <div class="empty-state" id="reportEmptyState">
+              <p>請先從左側選擇一張工單以進行現場進度回報。</p>
+            </div>
+
+            <div id="reportActiveArea" style="display:none;">
+              <div class="selected-order-banner" id="selectedOrderBanner"></div>
+
+              <h3 class="section-subtitle">1. 點選要回報的加工工序</h3>
+              <div class="step-cards-grid" id="reportStepCards"></div>
+
+              <h3 class="section-subtitle">2. 填寫現場回報數據</h3>
+              <form id="progressReportForm" class="report-form">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>目前選擇工序</label>
+                    <input type="text" id="repStepName" class="input" readonly />
+                  </div>
+                  <div class="form-group">
+                    <label for="repOperator">現場作業員 / 班別</label>
+                    <input type="text" id="repOperator" class="input" placeholder="例如：王小明 / 早班" />
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="repCompletedQty">本次已完成數量 *</label>
+                    <div class="qty-input-row">
+                      <input type="number" id="repCompletedQty" class="input" min="0" step="1" value="0" required />
+                      <button type="button" class="btn btn-secondary btn-sm qty-quick" data-add="10">+10</button>
+                      <button type="button" class="btn btn-secondary btn-sm qty-quick" data-add="50">+50</button>
+                      <button type="button" class="btn btn-secondary btn-sm qty-quick" data-add="100">+100</button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnFillRemaining">補齊剩餘</button>
+                    </div>
+                    <small class="help-text" id="repQtyHint"></small>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="repDefectQty">不良品數量 (選填)</label>
+                    <input type="number" id="repDefectQty" class="input" min="0" step="1" value="0" />
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="repStartTime">開始時間</label>
+                    <div class="time-input-row">
+                      <input type="datetime-local" id="repStartTime" class="input" />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnStartNow">現在</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="repEndTime">結束時間</label>
+                    <div class="time-input-row">
+                      <input type="datetime-local" id="repEndTime" class="input" />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btnEndNow">現在</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="repHasIssue" />
+                    <span>標記製程異常 / 機台故障 / 缺料停線</span>
+                  </label>
+                  <textarea
+                    id="repIssueNote"
+                    class="input"
+                    rows="2"
+                    placeholder="異常說明（若勾選異常或有特殊備註請填寫，主管儀表板將立即跳出警示）"
+                  ></textarea>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary btn-lg">送出現場回報並自動更新進度</button>
+                </div>
+              </form>
+
+              <h3 class="section-subtitle">3. 本工單回報紀錄</h3>
+              <div class="table-wrap">
+                <table class="data-table data-table-compact">
+                  <thead>
+                    <tr>
+                      <th>工序</th>
+                      <th>完成數</th>
+                      <th>不良數</th>
+                      <th>開始時間</th>
+                      <th>結束時間</th>
+                      <th>作業員</th>
+                      <th>異常狀態</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="reportHistoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 工單建立與管理 -->
+      <section class="tab-panel" id="tab-orders">
+        <div class="orders-layout">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>① 建立新工單</h2>
+                <p class="panel-desc">設定訂單編號、產品、數量、負責產線、預計完成時間與加工工序</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btnGenOrderNo" type="button">自動產生單號</button>
+            </div>
+
+            <form id="createOrderForm" class="stack-form">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="ordOrderNo">訂單編號 *</label>
+                  <input type="text" id="ordOrderNo" class="input" placeholder="例如：WO-20261127-005" required />
+                </div>
+                <div class="form-group">
+                  <label for="ordProduct">產品名稱 / 料號 *</label>
+                  <input type="text" id="ordProduct" class="input" placeholder="例如：工業電源板 PSU-500W" required />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="ordQty">生產數量 *</label>
+                  <input type="number" id="ordQty" class="input" min="1" step="1" value="200" required />
+                </div>
+                <div class="form-group">
+                  <label for="ordLine">負責產線 *</label>
+                  <select id="ordLine" class="input" required></select>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="ordDueAt">預計完成時間 *</label>
+                  <input type="datetime-local" id="ordDueAt" class="input" required />
+                </div>
+                <div class="form-group">
+                  <label for="ordTemplate">製程範本</label>
+                  <select id="ordTemplate" class="input"></select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>加工工序順序（可自由增減或用逗號分隔修改）</label>
+                <div class="steps-editor">
+                  <input
+                    type="text"
+                    id="ordStepsInput"
+                    class="input"
+                    value="SMT 貼片, DIP 插件焊接, ICT/AOI 測試, 成品組裝, 終測與包裝"
+                  />
+                  <small class="help-text">請以逗號「,」分隔每道工序，系統將依序追蹤各站進度。</small>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="ordNotes">備註 / 交期說明</label>
+                <input type="text" id="ordNotes" class="input" placeholder="例如：客戶急單、需貼防靜電標籤" />
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg">建立工單</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header wrap">
+              <div>
+                <h2>現有工單管理</h2>
+                <p class="panel-desc">檢視、調整交期/數量或清理測試資料</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-secondary btn-sm" id="btnSeedDemo" type="button">重載範例工單</button>
+                <button class="btn btn-danger-outline btn-sm" id="btnClearAll" type="button">清空全部工單</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>訂單編號</th>
+                    <th>產品</th>
+                    <th>產線</th>
+                    <th>數量</th>
+                    <th>完成率</th>
+                    <th>狀態</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="manageOrdersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 產線與設定 -->
+      <section class="tab-panel" id="tab-lines">
+        <div class="orders-layout">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>新增負責產線</h2>
+                <p class="panel-desc">依實際工廠配置新增 SMT、DIP、測試或組裝產線</p>
+              </div>
+            </div>
+            <form id="createLineForm" class="stack-form">
+              <div class="form-group">
+                <label for="lineIdInput">產線代碼 *</label>
+                <input type="text" id="lineIdInput" class="input" placeholder="例如：SMT-3" required />
+              </div>
+              <div class="form-group">
+                <label for="lineNameInput">產線名稱 *</label>
+                <input type="text" id="lineNameInput" class="input" placeholder="例如：SMT-3 雙軌貼片線" required />
+              </div>
+              <div class="form-group">
+                <label for="lineCatInput">產線類型</label>
+                <select id="lineCatInput" class="input">
+                  <option value="SMT">SMT 貼片</option>
+                  <option value="DIP">DIP 插件</option>
+                  <option value="TEST">測試站</option>
+                  <option value="ASSY">組裝線</option>
+                  <option value="PACK">包裝線</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary">新增產線</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>已設定產線清單</h2>
+                <p class="panel-desc">共 <span id="lineTotalCount">0</span> 條產線</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>產線代碼</th>
+                    <th>產線名稱</th>
+                    <th>類型</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="linesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 工單詳情 Modal -->
+  <div class="modal-backdrop" id="orderModal" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalTitle">工單詳情</h2>
+          <p id="modalSubtitle" class="panel-desc"></p>
+        </div>
+        <button class="btn btn-ghost" id="btnCloseModal" type="button">✕ 關閉</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

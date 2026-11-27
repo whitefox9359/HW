@@ -1,0 +1,13 @@
+{
+  "name": "electronics-factory-mes",
+  "version": "1.0.0",
+  "description": "電子廠加工進度追蹤與主管儀表板系統 (工單建立、現場報工、自動計算、即時監控)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/calc.test.js"
+  }
+}

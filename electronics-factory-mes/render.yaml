@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: electronics-factory-mes
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_PATH
+        value: /app/data/factory.sqlite
